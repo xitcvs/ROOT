@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ZIP dhoondo aur kholo
+        run: |
+          mkdir -p /tmp/work
+          git ls-files -z '*.zip' | while IFS= read -r -d '' z; do
+            echo "$(git log -1 --format=%ct -- "$z") $z"
+          done | sort -rn | cut -d' ' -f2- > /tmp/zips.txt
+          PROJECT=""
+          n=0
+          while IFS= read -r z; do
+            n=$((n+1))
+            unzip -qo "$z" -d "/tmp/work/$n"
+            f=$(find "/tmp/work/$n" -name 'settings.gradle*' -not -path '*/__MACOSX/*' | head -n 1)
+            if [ -n "$f" ]; then PROJECT=$(dirname "$f"); echo "ZIP mila: $z"; break; fi
+          done < /tmp/zips.txt
+          if [ -z "$PROJECT" ]; then
+            f=$(find "$PWD" -name 'settings.gradle*' | head -n 1)
+            if [ -n "$f" ]; then PROJECT=$(dirname "$f"); fi
+          fi
+          if [ -z "$PROJECT" ]; then echo "::error::RootFilePaster.zip repo me upload karo"; exit 1; fi
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: APK banao
+        run: gradle -p "$PROJECT" assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ env.PROJECT }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
